@@ -11,9 +11,7 @@ import org.apache.maven.AbstractMavenLifecycleParticipant;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.Plugin;
-import org.apache.maven.model.PluginExecution;
 import org.apache.maven.project.MavenProject;
-import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -60,16 +58,9 @@ public class SharedJavacParticipant extends AbstractMavenLifecycleParticipant {
 
     private void add(Plugin plugin) {
         String version = plugin.getVersion();
-        if (version.startsWith("4.")) {
-            // A toolchain is asked for a tool of the name of the compilerId, and `fork` ignores it.
-            if (hasSetting(plugin, "compilerId") || hasSetting(plugin, "jdkToolchain") || hasSetting(plugin, "fork")) return;
-            Xpp3Dom configuration = (Xpp3Dom) plugin.getConfiguration();
-            if (configuration == null) plugin.setConfiguration(configuration = new Xpp3Dom("configuration"));
-            setCompilerId(configuration);
-            for (PluginExecution execution : plugin.getExecutions())
-                if (execution.getConfiguration() != null) setCompilerId((Xpp3Dom) execution.getConfiguration());
-        } else if (!isSupported(version)) {
-            LOG.debug("Not sharing class path JARs between compilations: this needs maven-compiler-plugin 3.11");
+        // 4.x does not use plexus, and Maven 4 does not show it the classes that this extension exports.
+        if (!isSupported(version)) {
+            LOG.debug("Not sharing class path JARs between compilations: this needs maven-compiler-plugin 3.11 or a later 3.x");
             return;
         }
         if (plugin.getDependencies().stream().anyMatch(d -> ADAPTER.equals(d.getArtifactId()))) return;
@@ -83,21 +74,6 @@ public class SharedJavacParticipant extends AbstractMavenLifecycleParticipant {
     private static boolean isSupported(String version) {
         String[] parts = version.split("[.-]");
         return parts.length > 1 && parts[0].equals("3") && parts[1].matches("\\d+") && Integer.parseInt(parts[1]) >= 11;
-    }
-
-    private static void setCompilerId(Xpp3Dom configuration) {
-        Xpp3Dom id = new Xpp3Dom("compilerId");
-        id.setValue("shared-javac");
-        configuration.addChild(id);
-    }
-
-    private static boolean hasSetting(Plugin plugin, String name) {
-        if (has(plugin.getConfiguration(), name)) return true;
-        return plugin.getExecutions().stream().anyMatch(e -> has(e.getConfiguration(), name));
-    }
-
-    private static boolean has(Object configuration, String name) {
-        return configuration instanceof Xpp3Dom && ((Xpp3Dom) configuration).getChild(name) != null;
     }
 
     private static String property(MavenSession session, String name, String otherwise) {

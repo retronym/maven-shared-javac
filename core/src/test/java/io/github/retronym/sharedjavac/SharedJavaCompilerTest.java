@@ -151,6 +151,7 @@ class SharedJavaCompilerTest {
         Path use = source("Use", "class Use { int x = lib.Lib.a(); }");
         assertTrue(both(List.of(use), "-classpath", lib.toString()).success());
         assertTrue(both(List.of(use), "--class-path=" + lib, "--release", "17").success());
+        assertTrue(both(List.of(use), "-classpath", lib + File.pathSeparator).success());
         assertEquals(1, jars.openedCount());
         assertEquals(0, jars.closedCount());
     }

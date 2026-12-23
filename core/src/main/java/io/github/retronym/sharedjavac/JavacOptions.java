@@ -91,8 +91,9 @@ final class JavacOptions {
                 for (int i = 0; i < length; i++) others.remove(others.size() - 1);
                 classPath = new ArrayList<>();
                 for (String entry : value.split(File.pathSeparator, -1)) {
-                    if (entry.isEmpty() || entry.contains("*")) return false;
-                    classPath.add(Path.of(entry));
+                    if (entry.contains("*")) return false;
+                    // To javac an empty entry is the current directory. Plexus ends every class path with one.
+                    classPath.add(Path.of(entry.isEmpty() ? "." : entry));
                 }
                 return true;
             case "-source":
