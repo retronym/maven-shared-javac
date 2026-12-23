@@ -18,8 +18,10 @@ Every javac compilation in a Maven build makes a new file manager, and that file
 A core extension (`.mvn/extensions.xml`), and nothing else for the user to configure. It has three parts:
 
 - **core** wraps `javax.tools.JavaCompiler` and holds the shared file systems. It has no dependency outside the JDK. The extension exports it, so every plugin realm sees the same classes and the same cache, however often a realm is recreated.
-- **plexus** is a plugin dependency that the extension adds to maven-compiler-plugin once the projects are read. For 3.x it is an `InProcessCompiler` with a higher priority than plexus's own. For 4.x it is a `JavaCompiler` service, selected by `compilerId`.
+- **plexus** is a plugin dependency that the extension adds to maven-compiler-plugin once the projects are read. It is an `InProcessCompiler` with a higher priority than plexus's own.
 - **extension** opens and ends a session on the cache around each Maven session.
+
+This covers maven-compiler-plugin 3.11 and later 3.x. 4.x has a hook too, the `compilerId` service, but Maven 4 gives a plugin written for its new API a realm that does not see what an extension exports. The plugin would get a copy of the cache with no session. Reaching the one cache would take a bridge made of JDK types only, such as a function in the system properties. That is future work, for when 4.x is released.
 
 Alternatives:
 
@@ -44,12 +46,15 @@ The cache in **core** owns the file systems. A file manager leases them until it
 - **What is shared:** JARs under the local repository. A reactor module's `target/classes` and `target/*.jar`, and system-scoped JARs, go to javac as files, since a later phase may rewrite them.
 - **When it is checked:** size, modification time and file key are read for every JAR on every lease. A JAR that differs is opened again, and the old file system is closed when its last lease ends.
 - **When it is closed:** at the end of the session. In a daemon (`mvnd`), JARs that the session used stay open for the next one, except SNAPSHOTs. A JAR the last session did not use is closed, so what is open is bounded by one build.
+- **After a cancelled build:** `mvnd` interrupts the threads of a build that is cancelled, and an interrupted read closes the channel under a zip file system without the file system knowing. So a JAR kept from an earlier session is read from before it is leased in the next, and opened again if that fails.
 - **JDK range:** 17 and up, where reads of a `ZipFileSystem` take no lock. Below that the extension does nothing.
 
 ## Steps
 
 - [x] core, with tests that compare it with plain javac
 - [x] plexus adapter and extension
-- [ ] sample build under `mvn`, `mvn -T`, `mvnd`: same class files, same errors, one handle per JAR, rebuild after a JAR changes
-- [ ] measure on Apache Druid
-- [ ] report
+- [x] sample build under `mvn`, `mvn -T`, `mvnd`: same class files, same errors, one handle per JAR, rebuild after a JAR changes
+- [x] measure on Apache Druid
+- [x] report
+
+Future work: maven-compiler-plugin 4; the module path; sharing with the processor path; Windows.
