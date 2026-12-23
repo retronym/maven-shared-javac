@@ -54,6 +54,12 @@ public final class SharedJars {
 
         @Override
         public void close() {
+            try (Timings.Span span = Timings.span()) {
+                closeUnused();
+            }
+        }
+
+        private void closeUnused() {
             synchronized (SharedJars.this) {
                 if (!sessions.remove(this) || !sessions.isEmpty()) return;
                 for (Jar jar : List.copyOf(jars.values())) {

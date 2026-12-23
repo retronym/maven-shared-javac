@@ -47,13 +47,12 @@ public class SharedJavacParticipant extends AbstractMavenLifecycleParticipant {
     @Override
     public void afterSessionEnd(MavenSession session) {
         AutoCloseable sharing = sessions.remove(session);
-        if (Boolean.getBoolean("sharedjavac.stats")) Sharing.report(LOG);
-        if (sharing == null) return;
         try {
-            sharing.close();
+            if (sharing != null) sharing.close();
         } catch (Exception e) {
             LOG.warn("Could not close the shared class path JARs", e);
         }
+        if (Boolean.getBoolean("sharedjavac.stats")) Sharing.report(LOG);
     }
 
     private void add(Plugin plugin) {

@@ -34,7 +34,8 @@ public class SharedJavaCompiler implements JavaCompiler {
     public StandardJavaFileManager getStandardFileManager(
             DiagnosticListener<? super JavaFileObject> listener, Locale locale, Charset charset) {
         StandardJavaFileManager standard = javac.getStandardFileManager(listener, locale, charset);
-        return jars.isActive() ? new SharedFileManager(standard, jars) : standard;
+        if (jars.isActive()) return new SharedFileManager(standard, jars);
+        return Timings.ENABLED ? new Timings.TimedFileManager(standard) : standard;
     }
 
     @Override
@@ -45,9 +46,11 @@ public class SharedJavaCompiler implements JavaCompiler {
             Iterable<String> options,
             Iterable<String> classes,
             Iterable<? extends JavaFileObject> units) {
-        long start = System.nanoTime();
-        CompilationTask task = newTask(out, fileManager, listener, options, classes, units);
-        return Timings.ENABLED ? new TimedTask(task, start) : task;
+        if (fileManager instanceof Timings.TimedFileManager) fileManager = ((Timings.TimedFileManager) fileManager).delegate();
+        try (Timings.Span span = Timings.span()) {
+            CompilationTask task = newTask(out, fileManager, listener, options, classes, units);
+            return Timings.ENABLED ? new TimedTask(task) : task;
+        }
     }
 
     private CompilationTask newTask(
@@ -73,11 +76,9 @@ public class SharedJavaCompiler implements JavaCompiler {
 
     private static final class TimedTask implements CompilationTask {
         private final CompilationTask task;
-        private final long start;
 
-        TimedTask(CompilationTask task, long start) {
+        TimedTask(CompilationTask task) {
             this.task = task;
-            this.start = start;
         }
 
         @Override
@@ -97,10 +98,9 @@ public class SharedJavaCompiler implements JavaCompiler {
 
         @Override
         public Boolean call() {
-            try {
+            Timings.countCompilation();
+            try (Timings.Span span = Timings.span()) {
                 return task.call();
-            } finally {
-                Timings.add(System.nanoTime() - start);
             }
         }
     }

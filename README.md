@@ -23,7 +23,7 @@ It needs JDK 17 and maven-compiler-plugin 3.11 or a later 3.x, compiling in proc
 
 - `-Dsharedjavac=off`: do nothing.
 - `-Dsharedjavac=measure`: add the compiler but share nothing, as a baseline.
-- `-Dsharedjavac.stats=true` (a JVM property: in `MAVEN_OPTS`, or `-Dmvnd.jvmArgs` for `mvnd`; plain `mvn` also takes it on the command line): log the time spent in javac and the number of JARs opened.
+- `-Dsharedjavac.stats=true` (a JVM property: in `MAVEN_OPTS`, or `-Dmvnd.jvmArgs` for `mvnd`; plain `mvn` also takes it on the command line): log the time, CPU time and allocation of javac and the number of JARs opened.
 
 ## Test
 
@@ -38,3 +38,11 @@ runs the unit tests on JDK 17, 21, 25 and 27, from `~/.sdkman`.
 ```
 
 builds the sample with and without sharing and compares class files, errors, and what happens when a dependency's JAR changes. Give it `mvnd` in place of `mvn` to check the daemon. It empties the work directory it is given, and installs two small artifacts, `sample.changing:lib-on` and `lib-off`, in the repository.
+
+## Measure
+
+```bash
+petclinic/measure.sh ~/.m2/repository /tmp/petclinic mvn 5 typical 5
+```
+
+builds a PetClinic of five modules with and without sharing in turn. The number of modules and the class path (`narrow`, `typical`, `wide`) can be changed. The work directory must not exist. Security software that inspects file system calls inflates the difference in wall time; the user CPU time is what to compare between machines.

@@ -271,11 +271,13 @@ final class SharedFileManager extends ForwardingStandardFileManager {
 
     @Override
     public void close() throws IOException {
-        try {
-            super.close();
-        } finally {
-            synchronized (this) {
-                releaseAll();
+        try (Timings.Span span = Timings.span()) {
+            try {
+                super.close();
+            } finally {
+                synchronized (this) {
+                    releaseAll();
+                }
             }
         }
     }
