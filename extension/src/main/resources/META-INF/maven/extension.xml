@@ -1,0 +1,8 @@
+<extension>
+  <exportedPackages>
+    <exportedPackage>io.github.retronym.sharedjavac</exportedPackage>
+  </exportedPackages>
+  <exportedArtifacts>
+    <exportedArtifact>io.github.retronym.sharedjavac:shared-javac-core</exportedArtifact>
+  </exportedArtifacts>
+</extension>
