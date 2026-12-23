@@ -2,7 +2,7 @@
 
 ## Problem
 
-Every javac compilation in a Maven build makes a new file manager, and that file manager opens each JAR on its class path and reads its directory again. A module's main and test compilations read much the same JARs, and so do the modules after it. The cost is per compilation and grows with the width of the class path, not with the amount of source. In Zinc, keeping the JARs open as `ZipFileSystem`s and giving javac their root directories took class path set-up for 191 JARs from 213 ms to 18.6 ms. That is a JMH figure for warm code; what it is worth in a Maven build is one of the questions here.
+Every javac compilation in a Maven build makes a new file manager, and that file manager opens each JAR on its class path and reads its directory again. A module's main and test compilations read much the same JARs, and so do the modules after it. The cost is per compilation and grows with the width of the class path, not with the amount of source. In Zinc, keeping the JARs open as `ZipFileSystem`s and giving javac their root directories took class path set-up for 191 JARs from 213 ms to 18.6 ms. That is a JMH figure for warm code, on a machine whose security software makes opening and closing files slow; what it is worth in a Maven build is one of the questions here.
 
 ## How Maven runs javac
 
@@ -49,12 +49,50 @@ The cache in **core** owns the file systems. A file manager leases them until it
 - **After a cancelled build:** `mvnd` interrupts the threads of a build that is cancelled, and an interrupted read closes the channel under a zip file system without the file system knowing. So a JAR kept from an earlier session is read from before it is leased in the next, and opened again if that fails.
 - **JDK range:** 17 and up, where reads of a `ZipFileSystem` take no lock. Below that the extension does nothing.
 
+## Prior art
+
+Nobody was found doing this for Maven. The nearest work is Eclipse's javac integration and `retronym/jarcache`; the other build tools open the JARs again for every compilation. "Read" means the source, issue or post was read, not that it was run; "only found" means known from search results.
+
+**The same idea**
+
+- **[retronym/jarcache](https://github.com/retronym/jarcache)** and its [compiler-dev thread](https://mail.openjdk.org/pipermail/compiler-dev/2025-March/029529.html) (README and thread read). An agent rewrites javac's `FSInfo`, so that zip file systems for JARs matching a pattern are never closed and manifests are read once. With `zipinfo-time=false` it took a Windows build from 750 to 350 s. It works with any build tool, but needs an agent, trusts the pattern to name immutable JARs, and never lets go. `zipinfo-time=false` went into JDK 25 as [JDK-8352642](https://bugs.openjdk.org/browse/JDK-8352642). In the [review](https://git.openjdk.org/jdk/pull/24176#discussion_r2054089055), a javac maintainer said that replacing `jarFsProvider` is not the way, being an implementation detail, and that a custom `JavaFileManager` is. That is the approach here.
+- **Eclipse JDT on javac**, [`ZipFileSystemProviderWithCache`](https://github.com/eclipse-jdtls/eclipse.jdt.javac/blob/main/org.eclipse.jdt.core.javac/src/org/eclipse/jdt/internal/javac/ZipFileSystemProviderWithCache.java) and `CachingJarsJavaFileManager` (read). A caching provider behind `FSInfo`, with a file manager whose `close` leaves the JARs open. Everything is closed once no file manager is left, which it learns from a `Cleaner`. Its authors [report good results](https://mail.openjdk.org/pipermail/compiler-dev/2025-March/029724.html), and expect more from keeping symbols, not only file systems. Not reusable here: it needs `--add-exports` for javac and `java.base` internals and depends on Eclipse. It keys on the path alone, though a multi-release JAR reads differently by release. It met [the interrupted channel](https://mail.openjdk.org/pipermail/compiler-dev/2024-December/029054.html) first, and makes channels uninterruptible by reflection. Here a kept JAR is read from before use instead.
+
+**javac**
+
+- **`CacheFSInfo`** (read) keeps canonical paths, file attributes and manifest class paths, for one context or one `Context` factory. No file systems, no invalidation, internal.
+- **`JavacTaskPool`** (read) keeps whole compiler contexts per option list, for jshell. It saves far more than opening JARs, but only for the same class path, so two modules would rarely share. Internal.
+- **Reusing one file manager** is what the public API offers, and [JDK-8150641](https://bugs.openjdk.org/browse/JDK-8150641) (read) made it fast again in JDK 9 for repeated compilations with one class path. Setting another class path does not close the JARs already open, but the manager is not thread-safe, never looks at a JAR again, and holds one multi-release version.
+- **Open issues:** [JDK-8289279](https://bugs.openjdk.org/browse/JDK-8289279) (read) proposes a cache of file systems, because javac opens each JAR twice, for its manifest and for its contents. [JDK-8281316](https://bugs.openjdk.org/browse/JDK-8281316) (read) is a slowdown with many JARs since JDK 8, reported on Windows. Fixed: [JDK-8171294](https://bugs.openjdk.org/browse/JDK-8171294) (read), also about long class paths.
+- **sjavac**, a javac server with incremental compilation, was removed in steps, the last being [JDK-8297041](https://bugs.openjdk.org/browse/JDK-8297041) in 2022. [JDK-8276597](https://bugs.openjdk.org/browse/JDK-8276597), a server option for javac itself, was not taken up. (Both only found.)
+
+**Maven**
+
+- **maven-compiler-plugin and plexus-compiler** (source read; JIRA and GitHub issues searched). Nothing on reusing a file manager or keeping JARs open. What was cached is the compiler's class loader, PLXCOMP-202, only found, by way of [WICKET-4523](https://issues.apache.org/jira/browse/WICKET-4523). [MCOMPILER-450](https://issues.apache.org/jira/browse/MCOMPILER-450) (read) is a `ClosedFileSystemException` under `-T 4`, never explained: what a file system closed under another thread looks like to a user, and the reason leases are counted.
+- **[mvnd](https://github.com/apache/maven-mvnd)** (README read, issues searched) keeps the JVM, the JIT's code and plugin class loaders between builds. It leaves javac alone, so it adds a longer life for the cache rather than an alternative to it.
+- **takari-lifecycle** (read). Its javac compiler makes a [file manager per compilation](https://github.com/takari/takari-lifecycle/blob/master/takari-lifecycle-plugin/src/main/java/io/takari/maven/plugins/compile/javac/CompilerJavac.java). Its JDT compiler shares class path entries through a static [`ClasspathEntryCache`](https://github.com/takari/takari-lifecycle/blob/master/takari-lifecycle-plugin/src/main/java/io/takari/maven/plugins/compile/jdt/ClasspathEntryCache.java), which by default never looks at a file again and, in the mode added for IDEs, compares size and time. Using it means changing compiler and lifecycle.
+
+**Other build tools**
+
+- **Gradle** (read) keeps a compiler daemon, and makes a new [file manager per compilation](https://github.com/gradle/gradle/blob/master/platforms/jvm/java-compiler-worker/src/main/java/org/gradle/api/internal/tasks/compile/JdkJavaCompiler.java). Issues searched: nothing on keeping JARs open for javac.
+- **Bazel** (`BlazeJavacMain` read) runs javac in a persistent worker with a new [context and file manager per action](https://github.com/bazelbuild/bazel/blob/master/src/java_tools/buildjar/java/com/google/devtools/build/buildjar/javac/BlazeJavacMain.java), registering `CacheFSInfo`. It attacks the size of the input instead: header JARs, made by [turbine](https://github.com/google/turbine), and class paths reduced to what is needed (neither checked in the source).
+- **Buck** ([`Jsr199JavacInvocation`](https://github.com/facebook/buck/blob/main/src/com/facebook/buck/jvm/java/Jsr199JavacInvocation.java) read): a new file manager per invocation. Like Bazel it compiles against smaller ABI JARs (not checked in the source). **Buck2**: no such code found.
+- **IntelliJ's JPS** ([`JpsJavacFileManager`](https://github.com/JetBrains/intellij-community/blob/master/build/jvm-rules/jps-builders-6/src/org/jetbrains/jps/javac/JpsJavacFileManager.java) read) forwards to javac's own file manager for each compilation. It caches directory listings of output, not JARs.
+
+**What it teaches**
+
+- The idea is known to work, and javac's maintainers point to a file manager as the place for it.
+- Everyone who kept JARs open had to decide when to let go. Never (jarcache), when nobody is left (Eclipse) and "assume unchanged" (takari) each suit one kind of host; a Maven session gives a clear end, so it is used.
+- Keeping symbols would save more, and is a change to javac.
+- Smaller class paths, as in Bazel and Buck, help every compiler and need nothing kept open, but Maven has no place to declare them.
+
 ## Steps
 
 - [x] core, with tests that compare it with plain javac
 - [x] plexus adapter and extension
 - [x] sample build under `mvn`, `mvn -T`, `mvnd`: same class files, same errors, one handle per JAR, rebuild after a JAR changes
-- [x] measure on Apache Druid
+- [x] survey prior art
+- [x] measure on a PetClinic, by module count and class path width, and on Apache Druid
 - [x] report
 
-Future work: maven-compiler-plugin 4; the module path; sharing with the processor path; Windows.
+Future work: a measurement on a machine without endpoint security; maven-compiler-plugin 4; the module path; sharing with the processor path; Windows.
