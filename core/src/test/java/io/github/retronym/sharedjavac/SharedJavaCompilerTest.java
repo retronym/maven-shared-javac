@@ -2,6 +2,7 @@ package io.github.retronym.sharedjavac;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -305,6 +306,27 @@ class SharedJavaCompilerTest {
         assertEquals(3, daemon.openedCount());
         daemon.openSession(repo, false).close();
         assertEquals(0, daemon.size());
+    }
+
+    @Test
+    void recoversFromACancelledBuild() throws IOException {
+        SharedJars daemon = new SharedJars();
+        Path lib = lib("lib.jar", "a");
+        SharedJars.Session cancelled = daemon.openSession(repo, true);
+        SharedJars.Lease lease = daemon.lease(lib, JDK);
+        Thread.currentThread().interrupt();
+        assertThrows(IOException.class, () -> Files.readAllBytes(lease.root.resolve("lib/Lib.class")));
+        assertTrue(Thread.interrupted());
+        assertThrows(IOException.class, () -> Files.readAllBytes(lease.root.resolve("lib/Lib.class")));
+        lease.close();
+        cancelled.close();
+        SharedJars.Session next = daemon.openSession(repo, true);
+        SharedJars.Lease again = daemon.lease(lib, JDK);
+        assertTrue(Files.readAllBytes(again.root.resolve("lib/Lib.class")).length > 0);
+        assertEquals(2, daemon.openedCount());
+        again.close();
+        next.close();
+        daemon.openSession(repo, false).close();
     }
 
     /** As maven-compiler-plugin 4 does for a project with sources for several releases. */

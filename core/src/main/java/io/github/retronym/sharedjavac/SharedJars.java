@@ -122,7 +122,7 @@ public final class SharedJars {
         }
         synchronized (this) {
             jar = jars.get(path);
-            if (jar != null && !jar.version.equals(version)) {
+            if (jar != null && (!jar.version.equals(version) || jar.lastSession < sessionCount && !jar.isReadable())) {
                 retire(jar);
                 jar = null;
             }
@@ -246,6 +246,21 @@ public final class SharedJars {
             multiRelease = "true".equalsIgnoreCase(attrs.getValue("Multi-Release"));
             String listed = attrs.getValue(Attributes.Name.CLASS_PATH);
             if (listed != null) manifestClassPath = resolve(path, listed);
+        }
+
+        /**
+         * Whether the file systems still work. Interrupting a thread that reads from one, as cancelling a build does,
+         * closes the channel underneath, and nothing but reading shows it.
+         */
+        synchronized boolean isReadable() {
+            for (FileSystem fs : views.values()) {
+                try (InputStream in = Files.newInputStream(fs.getPath("/META-INF/MANIFEST.MF"))) {
+                    in.read();
+                } catch (IOException e) {
+                    return false; // or there is no manifest to read, and the JAR is opened again for each session
+                }
+            }
+            return true;
         }
 
         synchronized void close() {
