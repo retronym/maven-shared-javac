@@ -108,7 +108,7 @@ The second data point: a large project whose modules have much more source. Vers
 
 ## What was checked
 
-- **Unit tests** (14, on JDK 17, 21, 25 and 27) compile with javac alone and with sharing, and compare class files and diagnostics: errors and `-Xlint:all` warnings, multi-release JARs under `--release` and `-source`/`-target`, a manifest's `Class-Path`, processors found on the class path, named, and on a processor path, a module with an automatic module, a broken JAR, a replaced JAR, a file manager reused between releases, 64 compilations on 8 threads, and a JAR whose channel an interrupt closed.
+- **Unit tests** (15, on JDK 17, 21, 25 and 27) compile with javac alone and with sharing, and compare class files and diagnostics: errors and `-Xlint:all` warnings, multi-release JARs under `--release` and `-source`/`-target`, a manifest's `Class-Path`, processors found on the class path, named, and on a processor path, a module with an automatic module, a broken JAR, a replaced JAR, a file manager reused between releases, 64 compilations on 8 threads, and a JAR whose channel an interrupt closed.
 - **The sample** (four modules, one of them modular, one using Lombok from the class path) under `mvn`, `mvn -T4` and `mvnd` 1.0.6: identical class files, the same errors for a broken class and a broken `module-info.java`, and success, failure, success as a JAR in the local repository loses and regains a method under one version. Also identical with plugin 3.11.0 and 3.13.0, and with 3.16.0 under Maven 4.0.0-rc-7.
 - **Open handles.** In the `mvnd` process after three builds of the sample, `lsof` shows one handle for each class path JAR, opened by the first build. Lombok has a second one, which it opens itself and leaves open without sharing too.
 - **PetClinic** with 20 modules and the wide class path: the 136 class files are identical.
@@ -121,7 +121,7 @@ The second data point: a large project whose modules have much more source. Vers
 - **The module path and the processor path** are opened by javac for each compilation. A build of modular projects gains only for what stays on its class path.
 - **Processors on the class path.** javac's class loader for them opens the class path JARs again, as it does today.
 - **JARs outside the local repository**: reactor JARs, system-scoped JARs, and the extra repositories of `maven.repo.local.tail`.
-- **Windows.** An open JAR can stop another process from replacing it, which matters in a daemon. Not tried.
+- **Windows.** Not tried. An open JAR can stop another process from replacing it. A SNAPSHOT is therefore closed there when no compilation uses it, which is tested only with the setting forced on, on macOS. Release JARs stay open for the build, and in `mvnd` for the next.
 - **The text of a "bad class file" message** would name the path inside the JAR differently, since javac takes the JAR for a directory. Not tested.
 - **A build cancelled in `mvnd`** was not tried end to end; the unit test interrupts a read.
 - **A machine without endpoint security.** Until one is measured, take the user CPU time as the saving to expect.

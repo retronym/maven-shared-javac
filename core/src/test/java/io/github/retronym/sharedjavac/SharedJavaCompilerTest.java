@@ -46,7 +46,7 @@ class SharedJavaCompilerTest {
     Path tmp;
 
     private Path repo;
-    private final SharedJars jars = new SharedJars();
+    private final SharedJars jars = new SharedJars(false);
     private SharedJars.Session session;
     private int count;
 
@@ -292,7 +292,7 @@ class SharedJavaCompilerTest {
 
     @Test
     void keepsWhatTheLastSessionUsed() throws IOException {
-        SharedJars daemon = new SharedJars();
+        SharedJars daemon = new SharedJars(false);
         Path a = lib("a/1/a.jar", "a"), b = lib("b/1/b.jar", "a"), c = lib("c/1-SNAPSHOT/c.jar", "a");
         SharedJars.Session first = daemon.openSession(repo, true);
         for (Path jar : List.of(a, b, c)) daemon.lease(jar, JDK).close();
@@ -309,8 +309,28 @@ class SharedJavaCompilerTest {
     }
 
     @Test
+    void closesIdleSnapshotsIfAsked() throws IOException {
+        SharedJars windows = new SharedJars(true);
+        Path release = lib("a/1/a.jar", "a"), snapshot = lib("b/1-SNAPSHOT/b.jar", "a");
+        try (SharedJars.Session build = windows.openSession(repo, false)) {
+            windows.lease(release, JDK).close();
+            SharedJars.Lease one = windows.lease(snapshot, JDK), two = windows.lease(snapshot, JDK);
+            assertEquals(2, windows.openedCount());
+            one.close();
+            assertTrue(Files.exists(two.root.resolve("lib/Lib.class")));
+            assertEquals(0, windows.closedCount());
+            two.close();
+            assertEquals(1, windows.closedCount());
+            assertEquals(1, windows.size());
+            windows.lease(snapshot, JDK).close();
+            assertEquals(3, windows.openedCount());
+        }
+        assertEquals(windows.openedCount(), windows.closedCount());
+    }
+
+    @Test
     void recoversFromACancelledBuild() throws IOException {
-        SharedJars daemon = new SharedJars();
+        SharedJars daemon = new SharedJars(false);
         Path lib = lib("lib.jar", "a");
         SharedJars.Session cancelled = daemon.openSession(repo, true);
         SharedJars.Lease lease = daemon.lease(lib, JDK);

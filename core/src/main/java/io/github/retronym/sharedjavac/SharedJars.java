@@ -24,13 +24,14 @@ import java.util.jar.Manifest;
  */
 public final class SharedJars {
     /** The cache of the JVM: the extension exports this class, so that every plugin realm sees the same one. */
-    public static final SharedJars GLOBAL = new SharedJars();
+    public static final SharedJars GLOBAL = new SharedJars(System.getProperty("os.name").startsWith("Windows"));
 
     private static final FileSystemProvider ZIP = FileSystemProvider.installedProviders().stream()
             .filter(p -> p.getScheme().equals("jar"))
             .findFirst()
             .orElse(null);
 
+    private final boolean closeIdleSnapshots;
     private final AtomicLong leases = new AtomicLong();
     private final AtomicLong opened = new AtomicLong();
     private final AtomicLong closed = new AtomicLong();
@@ -39,6 +40,14 @@ public final class SharedJars {
     private final Map<Path, Jar> jars = new HashMap<>();
     private final List<Session> sessions = new ArrayList<>();
     private long sessionCount;
+
+    /**
+     * @param closeIdleSnapshots whether to close a SNAPSHOT when its last lease ends. For Windows, where an open handle
+     *     can stop another process from replacing the JAR.
+     */
+    SharedJars(boolean closeIdleSnapshots) {
+        this.closeIdleSnapshots = closeIdleSnapshots;
+    }
 
     /** One build. Ending it closes the JARs that are not worth keeping for the next. */
     public final class Session implements AutoCloseable {
@@ -155,7 +164,9 @@ public final class SharedJars {
     }
 
     private void release(Jar jar) {
-        if (--jar.leases == 0 && jars.get(jar.path) != jar) jar.close();
+        if (--jar.leases > 0) return;
+        if (jars.get(jar.path) != jar) jar.close();
+        else if (closeIdleSnapshots && isSnapshot(jar.path)) retire(jar);
     }
 
     private void retire(Jar jar) {
