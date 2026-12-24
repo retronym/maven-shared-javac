@@ -2,7 +2,7 @@
 
 ## Problem
 
-Every javac compilation in a Maven build makes a new file manager, and that file manager opens each JAR on its class path and reads its directory again. A module's main and test compilations read much the same JARs, and so do the modules after it. The cost is per compilation and grows with the width of the class path, not with the amount of source. In Zinc, keeping the JARs open as `ZipFileSystem`s and giving javac their root directories took class path set-up for 191 JARs from 213 ms to 18.6 ms. That is a JMH figure for warm code, on a machine whose security software makes opening and closing files slow; what it is worth in a Maven build is one of the questions here.
+Every javac compilation in a Maven build makes a new file manager, and that file manager opens each JAR on its class path and reads its directory again. A module's main and test compilations read much the same JARs, and so do the modules after it. The cost is per compilation and grows with the width of the class path, not with the amount of source. In Zinc, keeping the JARs open as `ZipFileSystem`s and giving javac their root directories took class path set-up for 191 JARs from 82 ms to 15 ms. That is a JMH figure for warm code; what it is worth in a Maven build is one of the questions here.
 
 ## How Maven runs javac
 
@@ -96,4 +96,4 @@ Nobody was found doing this for Maven. The nearest work is Eclipse's javac integ
 - [x] measure on a PetClinic, by module count and class path width, and on Apache Druid
 - [x] report
 
-Future work: a measurement on a machine without endpoint security; maven-compiler-plugin 4; the module path; sharing with the processor path; Windows.
+Future work: maven-compiler-plugin 4; the module path; sharing with the processor path; Windows.
