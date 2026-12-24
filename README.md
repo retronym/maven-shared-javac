@@ -46,3 +46,7 @@ petclinic/measure.sh ~/.m2/repository /tmp/petclinic mvn 5 typical 5
 ```
 
 builds a PetClinic of five modules with and without sharing in turn. The number of modules and the class path (`narrow`, `typical`, `wide`) can be changed. The work directory must not exist. Security software that inspects file system calls inflates the difference in wall time; the user CPU time is what to compare between machines.
+
+## Licence
+
+[Apache 2.0](LICENSE).
